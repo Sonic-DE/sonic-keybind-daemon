@@ -14,7 +14,6 @@
 #include "kglobalaccel_interface.h"
 #include "kglobalshortcutinfo_p.h"
 #include "kserviceactioncomponent.h"
-#include "logging.h"
 #include "sequencehelpers_p.h"
 #include <config-kglobalaccel.h>
 
@@ -63,7 +62,7 @@ static KGlobalAccelInterface *loadPlugin(GlobalShortcutsRegistry *parent)
         if (checkPlatform(metadata, platformName)) {
             KGlobalAccelInterface *interface = qobject_cast<KGlobalAccelInterface *>(staticPlugin.instance());
             if (interface) {
-                qCDebug(KGLOBALACCELD) << "Loaded a static plugin for platform" << platformName;
+                sonicDebug() << "Loaded a static plugin for platform" << platformName;
                 interface->setRegistry(parent);
                 return interface;
             }
@@ -76,14 +75,14 @@ static KGlobalAccelInterface *loadPlugin(GlobalShortcutsRegistry *parent)
         if (checkPlatform(loader.metaData(), platformName)) {
             KGlobalAccelInterface *interface = qobject_cast<KGlobalAccelInterface *>(loader.instance());
             if (interface) {
-                qCDebug(KGLOBALACCELD) << "Loaded plugin" << candidate.fileName() << "for platform" << platformName;
+                sonicDebug() << "Loaded plugin" << candidate.fileName() << "for platform" << platformName;
                 interface->setRegistry(parent);
                 return interface;
             }
         }
     }
 
-    qCWarning(KGLOBALACCELD) << "Could not find any platform plugin";
+    sonicWarning() << "Could not find any platform plugin";
     return nullptr;
 }
 
@@ -234,11 +233,8 @@ void GlobalShortcutsRegistry::migrateConfig()
 
             const QStringList triplet = value.split(QLatin1Char(','));
             if (triplet.size() != 3) {
-                qCWarning(KGLOBALACCELD,
-                          "Not migrating %s in %s because it contains an invalid value: %s (expected a triplet: shortcut,default_shortcut,friendly_name)",
-                          qPrintable(key),
-                          qPrintable(componentName),
-                          qPrintable(value));
+                sonicWarning().noquote() << "Not migrating" << key << "in" << componentName << "because it contains an invalid value:" << value
+                                         << "(expected a triplet: shortcut,default_shortcut,friendly_name)";
                 continue;
             }
 
@@ -272,11 +268,8 @@ void GlobalShortcutsRegistry::migrateConfig()
 
             const QStringList migrateFromParts = migrateFrom.split(QLatin1Char(','));
             if (migrateFromParts.size() != 2) {
-                qCWarning(KGLOBALACCELD,
-                          "Skipping X-KDE-Migrate-Shortcut in %s because it contains an invalid value: %s (expected a value with the format: "
-                          "old_component,old_action_name)",
-                          qPrintable(fileName),
-                          qPrintable(migrateFrom));
+                sonicWarning().noquote() << "Skipping X-KDE-Migrate-Shortcut in" << fileName << "because it contains an invalid value:" << migrateFrom
+                                         << "(expected a value with the format: old_component,old_action_name)";
                 return;
             }
 
@@ -287,11 +280,8 @@ void GlobalShortcutsRegistry::migrateConfig()
 
             const QStringList shortcutTriple = _config.group(migrateFromParts[0]).readEntry<QStringList>(migrateFromParts[1], QStringList());
             if (shortcutTriple.size() != 3) {
-                qCWarning(KGLOBALACCELD,
-                          "Not migrating %s in %s because X-KDE-Migrate-Shortcut=%s points to an invalid shortcut entry",
-                          qPrintable(actionName),
-                          qPrintable(fileName),
-                          qPrintable(migrateFrom));
+                sonicWarning().noquote() << "Not migrating" << actionName << "in" << fileName << u"because X-KDE-Migrate-Shortcut="_s + migrateFrom
+                                         << "points to an invalid shortcut entry";
             } else {
                 const QString oldShortcut = shortcutTriple[0];
                 const QString oldDefaultShortcut = shortcutTriple[1];
@@ -502,6 +492,32 @@ bool GlobalShortcutsRegistry::isShortcutAvailable(const QKeySequence &shortcut, 
     });
 }
 
+void GlobalShortcutsRegistry::releaseHeldKey(int key)
+{
+    const QList<GlobalShortcut*> released = m_heldShortcuts.values(key);
+    if (released.isEmpty()) {
+        return;
+    }
+    m_heldShortcuts.remove(key);
+
+    for (GlobalShortcut* shortcut : released) {
+        const bool stillHeld = std::find(m_heldShortcuts.cbegin(), m_heldShortcuts.cend(), shortcut) != m_heldShortcuts.cend();
+        if (!stillHeld) {
+            shortcut->context()->component()->emitGlobalShortcutEvent(*shortcut, ShortcutKeyState::Released);
+        }
+    }
+}
+
+void GlobalShortcutsRegistry::releaseHeldShortcut(GlobalShortcut* shortcut)
+{
+    const qsizetype removed = m_heldShortcuts.removeIf([shortcut](QMultiHash<int, GlobalShortcut*>::iterator it) {
+        return it.value() == shortcut;
+    });
+    if (removed) {
+        shortcut->context()->component()->emitGlobalShortcutEvent(*shortcut, ShortcutKeyState::Released);
+    }
+}
+
 static void correctKeyEvent(int &keyQt)
 {
     int keyMod = keyQt & Qt::KeyboardModifierMask;
@@ -538,6 +554,12 @@ bool GlobalShortcutsRegistry::keyEvent(int keyQt, ShortcutKeyState state)
     const int key = keyQt & ~Qt::KeyboardModifierMask;
     const Qt::KeyboardModifiers modifiers = static_cast<Qt::KeyboardModifiers>(keyQt & Qt::KeyboardModifierMask);
     bool handled = false;
+
+    if (state == ShortcutKeyState::Pressed && key) {
+        // If this key is still pressed for a held shortcut, its release got lost
+        releaseHeldKey(key);
+    }
+
     switch (key) {
     case 0:
         // Invalid key code
@@ -577,13 +599,7 @@ bool GlobalShortcutsRegistry::keyEvent(int keyQt, ShortcutKeyState state)
     }
 
     if (state == ShortcutKeyState::Released) {
-        // Only end the shortcut when the key that triggered it is released. Releasing an
-        // unrelated key while the shortcut is held (e.g. push-to-talk) must not interrupt it.
-        if (m_lastShortcut && key == m_lastShortcutKey) {
-            m_lastShortcut->context()->component()->emitGlobalShortcutEvent(*m_lastShortcut, state);
-            m_lastShortcut = nullptr;
-            m_lastShortcutKey = 0;
-        }
+        releaseHeldKey(key);
     }
 
     return handled;
@@ -640,25 +656,25 @@ bool GlobalShortcutsRegistry::processKey(int keyQt, ShortcutKeyState state)
         }
     }
 
-    qCDebug(KGLOBALACCELD) << "Processed key" << QKeySequence(keyQt).toString() << ", current sequence" << _active_sequence.toString() << "="
-                           << (shortcut ? shortcut->uniqueName() : QStringLiteral("(no shortcut found)"));
+    sonicDebug() << "Processed key" << QKeySequence(keyQt).toString() << ", current sequence" << _active_sequence.toString() << "="
+                 << (shortcut ? shortcut->uniqueName() : QStringLiteral("(no shortcut found)"));
     if (!shortcut) {
         // This can happen for example with the ALT-Print shortcut of kwin.
         // ALT+PRINT is SYSREQ on my keyboard. So we grab something we think
         // is ALT+PRINT but symXToKeyQt and modXToQt make ALT+SYSREQ of it
         // when pressed (correctly). We can't match that.
-        qCDebug(KGLOBALACCELD) << "Got unknown key" << QKeySequence(keyQt).toString();
+        sonicDebug() << "Got unknown key" << QKeySequence(keyQt).toString();
 
         // In production mode just do nothing.
         return false;
     } else if (!shortcut->isActive()) {
-        qCDebug(KGLOBALACCELD) << "Got inactive key" << QKeySequence(keyQt).toString();
+        sonicDebug() << "Got inactive key" << QKeySequence(keyQt).toString();
 
         // In production mode just do nothing.
         return false;
     }
 
-    qCDebug(KGLOBALACCELD) << QKeySequence(keyQt).toString() << "=" << shortcut->uniqueName();
+    sonicDebug() << QKeySequence(keyQt).toString() << "=" << shortcut->uniqueName();
 
     // shortcut is found, reset active sequence
     _active_sequence = QKeySequence();
@@ -668,20 +684,19 @@ bool GlobalShortcutsRegistry::processKey(int keyQt, ShortcutKeyState state)
     data.append(shortcut->context()->component()->friendlyName());
     data.append(shortcut->friendlyName());
 
-    if (m_lastShortcut && m_lastShortcut != shortcut) {
-        m_lastShortcut->context()->component()->emitGlobalShortcutEvent(*m_lastShortcut, ShortcutKeyState::Released);
-    }
-
     if (!isShortcutAllowed(shortcut)) {
         return false;
     }
 
     // Invoke the action
     shortcut->context()->component()->emitGlobalShortcutEvent(*shortcut, state);
-    m_lastShortcut = shortcut;
+
     // The sequence may still contain unrelated keys typed before the shortcut, so only
-    // remember the last key, which is the one that is being held down.
-    m_lastShortcutKey = normalizedSequence[normalizedSequence.count() - 1].key();
+    // record the last key, which is the one that is being held down.
+    const int heldKey = normalizedSequence[normalizedSequence.count() - 1].key();
+    if (!m_heldShortcuts.contains(heldKey, shortcut)) {
+        m_heldShortcuts.insert(heldKey, shortcut);
+    }
 
     return true;
 }
@@ -770,14 +785,14 @@ void GlobalShortcutsRegistry::loadAllowListSettings()
     const QStringList componentNames = allowedGroup.keyList();
     for (const QString &componentName : componentNames) {
         if (componentName.isEmpty()) {
-            qCWarning(KGLOBALACCELD) << "Skipping allow list entry with empty component name";
+            sonicWarning() << "Skipping allow list entry with empty component name";
             continue;
         }
 
         const QStringList shortcuts = allowedGroup.readEntry(componentName, QStringList());
         for (const QString &shortcutName : shortcuts) {
             if (shortcutName.isEmpty()) {
-                qCWarning(KGLOBALACCELD) << "Skipping allow list entry with empty shortcut name for component" << componentName;
+                sonicWarning() << "Skipping allow list entry with empty shortcut name for component" << componentName;
                 continue;
             }
 
@@ -789,7 +804,7 @@ void GlobalShortcutsRegistry::loadAllowListSettings()
 void GlobalShortcutsRegistry::loadSettings()
 {
     if (!m_components.empty()) {
-        qCDebug(KGLOBALACCELD) << "Registry settings already loaded. Skipped loading again.";
+        sonicDebug() << "Registry settings already loaded. Skipped loading again.";
         return;
     }
 
@@ -806,7 +821,7 @@ void GlobalShortcutsRegistry::loadSettings()
             continue;
         }
 
-        qCDebug(KGLOBALACCELD) << "Loading group " << groupName;
+        sonicDebug() << "Loading group " << groupName;
 
         Q_ASSERT(groupName.indexOf(QLatin1Char('\x1d')) == -1);
 
@@ -848,7 +863,7 @@ void GlobalShortcutsRegistry::loadSettings()
 
     groupList = _config.group(QStringLiteral("services")).groupList();
     for (const QString &groupName : groupList) {
-        qCDebug(KGLOBALACCELD) << "Loading group " << groupName;
+        sonicDebug() << "Loading group " << groupName;
 
         Q_ASSERT(groupName.indexOf(QLatin1Char('\x1d')) == -1);
 
@@ -862,7 +877,7 @@ void GlobalShortcutsRegistry::loadSettings()
         Component *component = createServiceActionComponent(groupName);
 
         if (!component) {
-            qCWarning(KGLOBALACCELD) << "could not create a component for" << groupName;
+            sonicWarning() << "could not create a component for" << groupName;
             continue;
         }
         Q_ASSERT(!component->uniqueName().isEmpty());
@@ -941,14 +956,14 @@ bool GlobalShortcutsRegistry::registerKey(const QKeySequence &key, GlobalShortcu
         return false;
     }
     if (key.isEmpty()) {
-        qCDebug(KGLOBALACCELD) << shortcut->uniqueName() << ": Attempt to register key 0.";
+        sonicDebug() << shortcut->uniqueName() << ": Attempt to register key 0.";
         return false;
     } else if (_active_keys.contains(key, shortcut)) {
         return true;
     }
 
-    qCDebug(KGLOBALACCELD) << "Registering key" << QKeySequence(key).toString() << "for" << shortcut->context()->component()->uniqueName() << ":"
-                           << shortcut->uniqueName();
+    sonicDebug() << "Registering key" << QKeySequence(key).toString() << "for" << shortcut->context()->component()->uniqueName() << ":"
+                 << shortcut->uniqueName();
 
     bool error = false;
     int i;
@@ -1017,22 +1032,18 @@ bool GlobalShortcutsRegistry::unregisterKey(const QKeySequence &key, GlobalShort
         // Unregister if there's only one ref to given key
         // We should fail earlier when key is not registered
         if (iter.value() == 1) {
-            qCDebug(KGLOBALACCELD) << "Unregistering key" << QKeySequence(key[i]).toString() << "for" << shortcut->context()->component()->uniqueName() << ":"
-                                   << shortcut->uniqueName();
+            sonicDebug() << "Unregistering key" << QKeySequence(key[i]).toString() << "for" << shortcut->context()->component()->uniqueName() << ":"
+                         << shortcut->uniqueName();
 
             _manager->grabKey(key[i].toCombined(), false);
             _keys_count.erase(iter);
         } else {
-            qCDebug(KGLOBALACCELD) << "Refused to unregister key" << QKeySequence(key[i]).toString() << ": used by another global shortcut";
+            sonicDebug() << "Refused to unregister key" << QKeySequence(key[i]).toString() << ": used by another global shortcut";
             --(iter.value());
         }
     }
 
-    if (shortcut && shortcut == m_lastShortcut) {
-        m_lastShortcut->context()->component()->emitGlobalShortcutEvent(*m_lastShortcut, ShortcutKeyState::Released);
-        m_lastShortcut = nullptr;
-        m_lastShortcutKey = 0;
-    }
+    releaseHeldShortcut(shortcut);
 
     _active_keys.remove(key, shortcut);
     return true;
