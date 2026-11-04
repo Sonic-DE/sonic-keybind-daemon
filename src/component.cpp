@@ -9,7 +9,6 @@
 #include "globalshortcutcontext.h"
 #include "globalshortcutsregistry.h"
 #include "kglobalaccel_interface.h"
-#include "logging.h"
 #include "sequencehelpers_p.h"
 #include <config-kglobalaccel.h>
 
@@ -116,7 +115,7 @@ bool Component::cleanUp()
 
     const auto actions = _current->_actionsMap;
     for (GlobalShortcut *shortcut : actions) {
-        qCDebug(KGLOBALACCELD) << _current->_actionsMap.size();
+        sonicDebug() << _current->_actionsMap.size();
         if (!shortcut->isPresent()) {
             changed = true;
             shortcut->unRegister();
@@ -134,7 +133,7 @@ bool Component::cleanUp()
 bool Component::createGlobalShortcutContext(const QString &uniqueName, const QString &friendlyName)
 {
     if (_contexts.value(uniqueName)) {
-        qCDebug(KGLOBALACCELD) << "Shortcut Context " << uniqueName << "already exists for component " << _uniqueName;
+        sonicDebug() << "Shortcut Context " << uniqueName << "already exists for component " << _uniqueName;
         return false;
     }
     _contexts.insert(uniqueName, new GlobalShortcutContext(uniqueName, friendlyName, this));
@@ -148,22 +147,24 @@ GlobalShortcutContext *Component::currentContext()
 
 QDBusObjectPath Component::dbusPath() const
 {
+    // QDBusObjectPath could be a little bit easier to handle :-)
+    return QDBusObjectPath(QLatin1String("/component/") + sanitizeDBusPathSegment(_uniqueName));
+}
+
+QString Component::sanitizeDBusPathSegment(QString name)
+{
     auto isNonAscii = [](QChar ch) {
-        const char c = ch.unicode();
+        const char16_t c = ch.unicode();
         const bool isAscii = c == '_' //
             || (c >= 'A' && c <= 'Z') //
             || (c >= 'a' && c <= 'z') //
             || (c >= '0' && c <= '9');
         return !isAscii;
     };
-
-    QString dbusPath = _uniqueName;
     // DBus path can only contain ASCII characters, any non-alphanumeric char should
     // be turned into '_'
-    std::replace_if(dbusPath.begin(), dbusPath.end(), isNonAscii, QLatin1Char('_'));
-
-    // QDBusObjectPath could be a little bit easier to handle :-)
-    return QDBusObjectPath(QLatin1String("/component/") + dbusPath);
+    std::replace_if(name.begin(), name.end(), isNonAscii, QLatin1Char('_'));
+    return name;
 }
 
 void Component::deactivateShortcuts(bool temporarily)
@@ -251,7 +252,7 @@ bool Component::isActive() const
 
 bool Component::isShortcutAvailable(const QKeySequence &key, const QString &component, const QString &context) const
 {
-    qCDebug(KGLOBALACCELD) << key.toString() << component;
+    sonicDebug() << key.toString() << component;
 
     // if this component asks for the key. only check the keys in the same
     // context
@@ -296,20 +297,20 @@ GlobalShortcut *Component::registerShortcut(const QString &uniqueName,
 void Component::loadInverseAction(const QString& aUniqueName, const QStringList& configEntry)
 {
     if (configEntry.size() != 1) { // possibility of later expansion with optional list entries
-        qCWarning(KGLOBALACCELD) << "Inverse action invalid format, ignoring:" << aUniqueName << configEntry;
+        sonicWarning() << "Inverse action invalid format, ignoring:" << aUniqueName << configEntry;
         return;
     }
     const QString& bUniqueName = configEntry.last();
     GlobalShortcut* a = currentContext()->_actionsMap.value(aUniqueName);
     GlobalShortcut* b = currentContext()->_actionsMap.value(bUniqueName);
     if (!a || !b) {
-        qCWarning(KGLOBALACCELD) << "Inverse action configured but one or both shortcuts not found, ignoring:" << //
+        sonicWarning() << "Inverse action configured but one or both shortcuts not found, ignoring:" << //
             aUniqueName << static_cast<bool>(a) << "|" << bUniqueName << static_cast<bool>(b);
         return;
     }
     if ((!a->inverseActionUniqueName().isEmpty() && a->inverseActionUniqueName() != bUniqueName)
         || (!b->inverseActionUniqueName().isEmpty() && b->inverseActionUniqueName() != aUniqueName)) {
-        qCWarning(KGLOBALACCELD) << "Inverse action configured for actions with a pre-existing assignment:" << //
+        sonicWarning() << "Inverse action configured for actions with a pre-existing assignment:" << //
             aUniqueName << a->inverseActionUniqueName() << "|" << bUniqueName << b->inverseActionUniqueName();
         return;
     }
@@ -401,17 +402,17 @@ void Component::writeSettings(KConfigGroup &configGroup, KConfigGroup &stateGrou
             contextGroup.writeEntry("_k_friendly_name", context->friendlyName());
         }
 
-        // qCDebug(KGLOBALACCELD) << "writing group " << _uniqueName << ":" << context->uniqueName();
+        // sonicDebug() << "writing group " << _uniqueName << ":" << context->uniqueName();
 
         for (const GlobalShortcut *shortcut : std::as_const(context->_actionsMap)) {
-            // qCDebug(KGLOBALACCELD) << "writing" << shortcut->uniqueName();
+            // sonicDebug() << "writing" << shortcut->uniqueName();
 
             // We do not write fresh shortcuts.
             // We do not write session shortcuts
             if (shortcut->isFresh() || shortcut->isSessionShortcut()) {
                 continue;
             }
-            // qCDebug(KGLOBALACCELD) << "really writing" << shortcut->uniqueName();
+            // sonicDebug() << "really writing" << shortcut->uniqueName();
 
             QStringList entry(stringFromKeys(shortcut->keys()));
             entry.append(stringFromKeys(shortcut->defaultKeys()));
