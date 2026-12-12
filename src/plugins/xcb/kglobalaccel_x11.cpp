@@ -71,8 +71,8 @@ KGlobalAccelImpl::KGlobalAccelImpl(QObject *parent)
     // This is needed to correctly handle modifier-only shortcuts, so that they don't trigger
     // on Mod+Click, or Mod+Key; release Key; release Mod
     // We also handle the events here, instead of in the nativeEventFilter
-    m_display = XOpenDisplay(nullptr);
-    m_connection = xcb_connect(XDisplayString((Display *)m_display), nullptr);
+    // No Xlib display: XCloseDisplay() on a dead server exits the process from inside our destructor
+    m_connection = xcb_connect(nullptr, nullptr);
     auto context = xcb_generate_id(m_connection);
     xcb_record_range_t range;
     memset(&range, 0, sizeof(range));
@@ -192,7 +192,6 @@ KGlobalAccelImpl::KGlobalAccelImpl(QObject *parent)
 KGlobalAccelImpl::~KGlobalAccelImpl()
 {
     xcb_disconnect(m_connection);
-    XCloseDisplay((Display *)m_display);
     if (m_keySymbols) {
         xcb_key_symbols_free(m_keySymbols);
     }

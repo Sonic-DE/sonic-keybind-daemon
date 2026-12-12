@@ -69,7 +69,6 @@ private:
 
     xcb_key_symbols_t *m_keySymbols;
     uint8_t m_xkb_first_event;
-    void *m_display;
     xcb_connection_t *m_connection;
     unsigned int m_xrecordCookieSequence;
     QTimer *m_remapTimer;
