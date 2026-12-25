@@ -8,12 +8,11 @@
 
 #include "kglobalaccel_x11.h"
 
-#include "logging.h"
 #include <KKeyServer>
 #include <netwm.h>
 
-#include <QDebug>
 #include <QSocketNotifier>
+#include <Sonic/Logging/Log>
 
 #include <QApplication>
 #include <QTimer>
@@ -33,6 +32,8 @@
 #include <xcb/xkb.h>
 #undef explicit
 
+SONIC_LOGGING_COMPONENT("org.sonicde.keybinddaemon.xcb")
+
 // g_keyModMaskXAccel
 //	mask of modifiers which can be used in shortcuts
 //	(meta, alt, ctrl, shift)
@@ -46,7 +47,7 @@ static void calculateGrabMasks()
 {
     g_keyModMaskXAccel = KKeyServer::accelModMaskX();
     g_keyModMaskXOnOrOff = KKeyServer::modXLock() | KKeyServer::modXNumLock() | KKeyServer::modXScrollLock() | KKeyServer::modXModeSwitch();
-    // qCDebug(KGLOBALACCELD) << "g_keyModMaskXAccel = " << g_keyModMaskXAccel
+    // sonicDebug() << "g_keyModMaskXAccel = " << g_keyModMaskXAccel
     //	<< "g_keyModMaskXOnOrOff = " << g_keyModMaskXOnOrOff << endl;
 }
 
@@ -116,7 +117,7 @@ KGlobalAccelImpl::KGlobalAccelImpl(QObject *parent)
             uint8_t *events = xcb_record_enable_context_data(reply);
             uint8_t *const eventsEnd = events + xcb_record_enable_context_data_length(reply);
             while (events < eventsEnd) {
-                qCDebug(KGLOBALACCELD) << "Got XKeyRelease event";
+                sonicDebug() << "Got XKeyRelease event";
                 switch (*events) {
                 case XCB_KEY_PRESS: {
                     // only handle modifier keys here, so as not to trigger when
@@ -129,7 +130,7 @@ KGlobalAccelImpl::KGlobalAccelImpl(QObject *parent)
                     }
                     int keyQt;
                     if (!KKeyServer::xcbKeyPressEventToQt(keyPressEvent, &keyQt)) {
-                        qCWarning(KGLOBALACCELD) << "KKeyServer::xcbKeyPressEventToQt failed";
+                        sonicWarning() << "KKeyServer::xcbKeyPressEventToQt failed";
                         break;
                     }
                     switch (keyQt & ~Qt::KeyboardModifierMask) {
@@ -171,7 +172,7 @@ KGlobalAccelImpl::KGlobalAccelImpl(QObject *parent)
                 default:
                     // Impossible
                     Q_UNREACHABLE();
-                    qCWarning(KGLOBALACCELD) << "Got unknown event type" << *events;
+                    sonicWarning() << "Got unknown event type" << *events;
                     events = eventsEnd; // exit the while loop
                     break;
                 }
@@ -225,7 +226,7 @@ bool KGlobalAccelImpl::grabKey(int keyQt, bool grab)
     }
 
     if (!keyQt) {
-        qCDebug(KGLOBALACCELD) << "Tried to grab key with null code.";
+        sonicDebug() << "Tried to grab key with null code.";
         return false;
     }
 
@@ -233,14 +234,14 @@ bool KGlobalAccelImpl::grabKey(int keyQt, bool grab)
 
     // Resolve the modifier
     if (!KKeyServer::keyQtToModX(keyQt, &keyModX)) {
-        qCDebug(KGLOBALACCELD) << "keyQt (0x" << Qt::hex << keyQt << ") failed to resolve to x11 modifier";
+        sonicDebug() << "keyQt (0x" << Qt::hex << keyQt << ") failed to resolve to x11 modifier";
         return false;
     }
 
     // Resolve the X symbol
     const QList<int> keySymXs(KKeyServer::keyQtToSymXs(keyQt));
     if (keySymXs.empty()) {
-        qCDebug(KGLOBALACCELD) << "keyQt (0x" << Qt::hex << keyQt << ") failed to resolve to x11 keycode";
+        sonicDebug() << "keyQt (0x" << Qt::hex << keyQt << ") failed to resolve to x11 keycode";
         return false;
     }
     xcb_keycode_t *keyCodes = nullptr;
@@ -269,14 +270,14 @@ bool KGlobalAccelImpl::grabKey(int keyQt, bool grab)
             && !(keyQt & Qt::KeypadModifier)
             && keySymX != xcb_key_symbols_get_keysym(m_keySymbols, keyCodeX, 0)
             && keySymX == xcb_key_symbols_get_keysym(m_keySymbols, keyCodeX, 1)) { /* clang-format on */
-            qCDebug(KGLOBALACCELD) << "adding shift to the grab";
+            sonicDebug() << "adding shift to the grab";
             keyModX |= KKeyServer::modXShift();
         }
 
         keyModX &= g_keyModMaskXAccel; // Get rid of any non-relevant bits in mod
 
         if (!keyCodeX) {
-            qCDebug(KGLOBALACCELD) << "keyQt (0x" << Qt::hex << keyQt << ") was resolved to x11 keycode 0";
+            sonicDebug() << "keyQt (0x" << Qt::hex << keyQt << ") was resolved to x11 keycode 0";
             continue;
         }
 
@@ -322,7 +323,7 @@ bool KGlobalAccelImpl::grabKey(int keyQt, bool grab)
                 }
             }
             if (failed) {
-                qCDebug(KGLOBALACCELD) << "grab failed!\n";
+                sonicDebug() << "grab failed!\n";
                 for (uint m = 0; m <= 0xff; m++) {
                     if ((m & keyModMaskX) == 0) {
                         xcb_ungrab_key(QX11Info::connection(), keyCodeX, QX11Info::appRootWindow(), keyModX | m);
@@ -346,23 +347,23 @@ bool KGlobalAccelImpl::nativeEventFilter(const QByteArray &eventType, void *mess
     xcb_generic_event_t *event = reinterpret_cast<xcb_generic_event_t *>(message);
     const uint8_t responseType = event->response_type & ~0x80;
     if (responseType == XCB_MAPPING_NOTIFY) {
-        qCDebug(KGLOBALACCELD) << "Got XCB_MAPPING_NOTIFY event";
+        sonicDebug() << "Got XCB_MAPPING_NOTIFY event";
         scheduleX11MappingNotify();
 
     } else if (responseType == XCB_KEY_PRESS) {
-        qCDebug(KGLOBALACCELD) << "Got XKeyPress event";
+        sonicDebug() << "Got XKeyPress event";
         return x11KeyPress(reinterpret_cast<xcb_key_press_event_t *>(event));
     } else if (m_xkb_first_event && responseType == m_xkb_first_event) {
         const uint8_t xkbEvent = event->pad0;
         switch (xkbEvent) {
         case XCB_XKB_MAP_NOTIFY:
-            qCDebug(KGLOBALACCELD) << "Got XCB_XKB_MAP_NOTIFY event";
+            sonicDebug() << "Got XCB_XKB_MAP_NOTIFY event";
             scheduleX11MappingNotify();
             break;
         case XCB_XKB_NEW_KEYBOARD_NOTIFY: {
             const xcb_xkb_new_keyboard_notify_event_t *ev = reinterpret_cast<xcb_xkb_new_keyboard_notify_event_t *>(event);
             if (ev->changed & XCB_XKB_NKN_DETAIL_KEYCODES) {
-                qCDebug(KGLOBALACCELD) << "Got XCB_XKB_NEW_KEYBOARD_NOTIFY event with XCB_XKB_NKN_DETAIL_KEYCODES";
+                sonicDebug() << "Got XCB_XKB_NEW_KEYBOARD_NOTIFY event with XCB_XKB_NKN_DETAIL_KEYCODES";
                 scheduleX11MappingNotify();
             }
             break;
@@ -392,7 +393,7 @@ void KGlobalAccelImpl::scheduleX11MappingNotify()
 
 void KGlobalAccelImpl::x11MappingNotify()
 {
-    qCDebug(KGLOBALACCELD) << "Re-mapping keys";
+    sonicDebug() << "Re-mapping keys";
     // Maybe the X modifier map has been changed.
     // uint oldKeyModMaskXAccel = g_keyModMaskXAccel;
     // uint oldKeyModMaskXOnOrOff = g_keyModMaskXOnOrOff;
@@ -418,7 +419,7 @@ void KGlobalAccelImpl::x11MappingNotify()
 bool KGlobalAccelImpl::x11KeyPress(xcb_key_press_event_t *pEvent)
 {
     if (QWidget::keyboardGrabber() || QApplication::activePopupWidget()) {
-        qCWarning(KGLOBALACCELD) << "kglobalacceld should be popup and keyboard grabbing free!";
+        sonicWarning() << "kglobalacceld should be popup and keyboard grabbing free!";
     }
 
     // Keyboard needs to be ungrabed after XGrabKey() activates the grab,
@@ -433,10 +434,10 @@ bool KGlobalAccelImpl::x11KeyPress(xcb_key_press_event_t *pEvent)
 
     int keyQt;
     if (!KKeyServer::xcbKeyPressEventToQt(pEvent, &keyQt)) {
-        qCWarning(KGLOBALACCELD) << "KKeyServer::xcbKeyPressEventToQt failed";
+        sonicWarning() << "KKeyServer::xcbKeyPressEventToQt failed";
         return false;
     }
-    // qDebug() << "keyQt=" << QString::number(keyQt, 16);
+    // sonicDebug() << "keyQt=" << QString::number(keyQt, 16);
 
     // All that work for this hey... argh...
     if (NET::timestampCompare(pEvent->time, QX11Info::appTime()) > 0) {
@@ -448,7 +449,7 @@ bool KGlobalAccelImpl::x11KeyPress(xcb_key_press_event_t *pEvent)
 bool KGlobalAccelImpl::x11KeyRelease(xcb_key_release_event_t *pEvent)
 {
     if (QWidget::keyboardGrabber() || QApplication::activePopupWidget()) {
-        qCWarning(KGLOBALACCELD) << "kglobalacceld should be popup and keyboard grabbing free!";
+        sonicWarning() << "kglobalacceld should be popup and keyboard grabbing free!";
     }
 
     int keyQt;

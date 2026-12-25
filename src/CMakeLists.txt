@@ -25,14 +25,6 @@ ecm_generate_export_header(KGlobalAccelD
     EXCLUDE_DEPRECATED_BEFORE_AND_AT ${EXCLUDE_DEPRECATED_BEFORE_AND_AT}
 )
 
-ecm_qt_declare_logging_category(KGlobalAccelD
-   HEADER logging.h
-   IDENTIFIER KGLOBALACCELD
-   CATEGORY_NAME kf.globalaccel.kglobalacceld
-   DESCRIPTION "KGlobalAccelD"
-   EXPORT KGLOBALACCELD
-   )
-
 target_include_directories(KGlobalAccelD INTERFACE "$<INSTALL_INTERFACE:${KDE_INSTALL_INCLUDEDIR}/KGlobalAccelD>")
 
 target_link_libraries(KGlobalAccelD

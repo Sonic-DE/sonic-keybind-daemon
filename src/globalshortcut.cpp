@@ -11,9 +11,9 @@
 #include "component.h"
 #include "globalshortcutcontext.h"
 #include "globalshortcutsregistry.h"
-#include "logging.h"
 
 #include <QKeySequence>
+#include <Sonic/Logging/Log>
 
 GlobalShortcut::GlobalShortcut(const QString &uniqueName,
                                const QString &friendlyName,
@@ -135,7 +135,7 @@ void GlobalShortcut::setKeys(const QSet<QKeySequence> &newKeys)
         setInactive();
     }
 
-    if (Q_UNLIKELY(KGLOBALACCELD().isDebugEnabled())) {
+    if (Q_UNLIKELY(sonicLoggingComponent().isDebugEnabled())) {
         for (const QKeySequence &keySequence : newKeys) {
             if (keySequence.isEmpty()) {
                 continue;
@@ -143,7 +143,7 @@ void GlobalShortcut::setKeys(const QSet<QKeySequence> &newKeys)
 
             const auto shortcuts = _registry->getShortcutsByKey(keySequence);
             for (const GlobalShortcut *shortcut : shortcuts) {
-                qCDebug(KGLOBALACCELD) << _uniqueName << "may not be triggered by" << keySequence << "because it is already taken by" << shortcut->uniqueName();
+                sonicDebug() << _uniqueName << "may not be triggered by" << keySequence << "because it is already taken by" << shortcut->uniqueName();
             }
         }
     }
@@ -185,7 +185,7 @@ void GlobalShortcut::setActive()
 
     for (const QKeySequence &key : std::as_const(_keys)) {
         if (!key.isEmpty() && !_registry->registerKey(key, this)) {
-            qCDebug(KGLOBALACCELD) << uniqueName() << ": Failed to register " << QKeySequence(key).toString();
+            sonicDebug() << uniqueName() << ": Failed to register " << QKeySequence(key).toString();
         }
     }
 
@@ -201,7 +201,7 @@ void GlobalShortcut::setInactive()
 
     for (const QKeySequence &key : std::as_const(_keys)) {
         if (!key.isEmpty() && !_registry->unregisterKey(key, this)) {
-            qCDebug(KGLOBALACCELD) << uniqueName() << ": Failed to unregister " << QKeySequence(key).toString();
+            sonicDebug() << uniqueName() << ": Failed to unregister " << QKeySequence(key).toString();
         }
     }
 

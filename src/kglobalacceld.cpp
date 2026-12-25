@@ -15,7 +15,6 @@
 #include "globalshortcutsregistry.h"
 #include "kglobalaccel.h"
 #include "kserviceactioncomponent.h"
-#include "logging.h"
 #include "sequencehelpers_p.h"
 
 #include <QDBusConnection>
@@ -92,7 +91,7 @@ GlobalShortcut *KGlobalAccelDPrivate::findAction(const QStringList &actionId) co
 {
     // Check if actionId is valid
     if (actionId.size() != 4) {
-        qCDebug(KGLOBALACCELD) << "Invalid! '" << actionId << "'";
+        sonicDebug() << "Invalid! '" << actionId << "'";
         return nullptr;
     }
 
@@ -116,16 +115,16 @@ GlobalShortcut *KGlobalAccelDPrivate::findAction(const QString &_componentUnique
     }
 
     if (!component) {
-        qCDebug(KGLOBALACCELD) << componentUnique << "not found";
+        sonicDebug() << componentUnique << "not found";
         return nullptr;
     }
 
     GlobalShortcut *shortcut = component->getShortcutByName(shortcutUnique, contextUnique);
 
     if (shortcut) {
-        qCDebug(KGLOBALACCELD) << componentUnique << contextUnique << shortcut->uniqueName();
+        sonicDebug() << componentUnique << contextUnique << shortcut->uniqueName();
     } else {
-        qCDebug(KGLOBALACCELD) << "No match for" << shortcutUnique;
+        sonicDebug() << "No match for" << shortcutUnique;
     }
     return shortcut;
 }
@@ -192,12 +191,12 @@ bool KGlobalAccelD::init()
     d->m_registry->loadSettings();
 
     if (!QDBusConnection::sessionBus().registerObject(QStringLiteral("/kglobalaccel"), this, QDBusConnection::ExportScriptableContents)) {
-        qCWarning(KGLOBALACCELD) << "Failed to register object kglobalaccel in org.kde.kglobalaccel";
+        sonicWarning() << "Failed to register object kglobalaccel in org.kde.kglobalaccel";
         return false;
     }
 
     if (!QDBusConnection::sessionBus().registerService(QLatin1String("org.kde.kglobalaccel"))) {
-        qCWarning(KGLOBALACCELD) << "Failed to register service org.kde.kglobalaccel";
+        sonicWarning() << "Failed to register service org.kde.kglobalaccel";
         return false;
     }
 
@@ -290,7 +289,7 @@ QList<QDBusObjectPath> KGlobalAccelD::allComponents() const
 
 void KGlobalAccelD::blockGlobalShortcuts(bool block)
 {
-    qCDebug(KGLOBALACCELD) << "Block global shortcuts?" << block;
+    sonicDebug() << "Block global shortcuts?" << block;
     if (block) {
         d->m_registry->deactivateShortcuts(true);
     } else {
@@ -350,7 +349,7 @@ QSet<QKeySequence> KGlobalAccelD::defaultShortcutKeys(const QStringList &action)
 // later.
 void KGlobalAccelD::doRegister(const QStringList &actionId)
 {
-    qCDebug(KGLOBALACCELD) << actionId;
+    sonicDebug() << actionId;
 
     // Check because we would not want to add a action for an invalid
     // actionId. findAction returns nullptr in that case.
@@ -377,7 +376,7 @@ void KGlobalAccelD::doRegister(const QStringList &actionId)
 
 QDBusObjectPath KGlobalAccelD::getComponent(const QString &componentUnique) const
 {
-    qCDebug(KGLOBALACCELD) << componentUnique;
+    sonicDebug() << componentUnique;
 
     Component *component = d->m_registry->getComponent(componentUnique);
 
@@ -398,13 +397,13 @@ QList<KGlobalShortcutInfo> KGlobalAccelD::getGlobalShortcutsByKey(int key) const
 
 QList<KGlobalShortcutInfo> KGlobalAccelD::globalShortcutsByKey(const QKeySequence &key, KGlobalAccel::MatchType type) const
 {
-    qCDebug(KGLOBALACCELD) << key;
+    sonicDebug() << key;
     const QList<GlobalShortcut *> shortcuts = d->m_registry->getShortcutsByKey(Utils::normalizeSequence(key), type);
 
     QList<KGlobalShortcutInfo> rc;
     rc.reserve(shortcuts.size());
     for (const GlobalShortcut *sc : shortcuts) {
-        qCDebug(KGLOBALACCELD) << sc->context()->uniqueName() << sc->uniqueName();
+        sonicDebug() << sc->context()->uniqueName() << sc->uniqueName();
         rc.append(static_cast<KGlobalShortcutInfo>(*sc));
     }
 
@@ -428,7 +427,7 @@ bool KGlobalAccelD::globalShortcutAvailable(const QKeySequence &shortcut, const 
 
 void KGlobalAccelD::setInactive(const QStringList &actionId)
 {
-    qCDebug(KGLOBALACCELD) << actionId;
+    sonicDebug() << actionId;
 
     GlobalShortcut *shortcut = d->findAction(actionId);
     if (shortcut) {
@@ -438,7 +437,7 @@ void KGlobalAccelD::setInactive(const QStringList &actionId)
 
 bool KGlobalAccelD::unregister(const QString &componentUnique, const QString &shortcutUnique)
 {
-    qCDebug(KGLOBALACCELD) << componentUnique << shortcutUnique;
+    sonicDebug() << componentUnique << shortcutUnique;
 
     // Stop grabbing the key
     GlobalShortcut *shortcut = d->findAction(componentUnique, shortcutUnique);
@@ -453,7 +452,7 @@ bool KGlobalAccelD::unregister(const QString &componentUnique, const QString &sh
 #if KGLOBALACCELD_BUILD_DEPRECATED_SINCE(4, 3)
 void KGlobalAccelD::unRegister(const QStringList &actionId)
 {
-    qCDebug(KGLOBALACCELD) << actionId;
+    sonicDebug() << actionId;
 
     // Stop grabbing the key
     GlobalShortcut *shortcut = d->findAction(actionId);
@@ -561,7 +560,7 @@ void KGlobalAccelD::setForeignShortcut(const QStringList &actionId, const QList<
 
 void KGlobalAccelD::setForeignShortcutKeys(const QStringList &actionId, const QSet<QKeySequence> &keys)
 {
-    qCDebug(KGLOBALACCELD) << actionId;
+    sonicDebug() << actionId;
 
     GlobalShortcut *shortcut = d->findAction(actionId);
     if (!shortcut) {
@@ -585,8 +584,8 @@ bool KGlobalAccelD::setInverseShortcutActions(const QString& componentUnique,
     GlobalShortcut* forwardShortcut = d->findAction(componentUnique, forwardActionUnique);
     GlobalShortcut* backwardShortcut = d->findAction(componentUnique, backwardActionUnique);
     if (!forwardShortcut || !backwardShortcut) {
-        qCWarning(KGLOBALACCELD) << "Inverse actions" << componentUnique << forwardActionUnique << backwardActionUnique
-                                 << "not assigned: one or both shortcuts were not registered when calling setInverseShortcutActions()";
+        sonicWarning() << "Inverse actions" << componentUnique << forwardActionUnique << backwardActionUnique
+                       << "not assigned: one or both shortcuts were not registered when calling setInverseShortcutActions()";
         return false;
     }
     const QString existingInverseOfForward = forwardShortcut->inverseActionUniqueName();
@@ -596,8 +595,8 @@ bool KGlobalAccelD::setInverseShortcutActions(const QString& componentUnique,
         // no changes, everything is as it was already loaded beforehand
         return true;
     } else if (!existingInverseOfForward.isEmpty() || !existingInverseOfBackward.isEmpty()) {
-        qCWarning(KGLOBALACCELD) << "Inverse actions" << componentUnique << forwardActionUnique << backwardActionUnique
-                                 << "not assigned: existing inverse actions exist and differ from requested action pair";
+        sonicWarning() << "Inverse actions" << componentUnique << forwardActionUnique << backwardActionUnique
+                       << "not assigned: existing inverse actions exist and differ from requested action pair";
         return false;
     }
 

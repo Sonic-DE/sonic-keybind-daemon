@@ -8,9 +8,9 @@
 
 #include "kserviceactioncomponent.h"
 #include "globalshortcutcontext.h"
-#include "logging.h"
 
 #include <QFileInfo>
+#include <Sonic/Logging/Log>
 
 #include <KIO/ApplicationLauncherJob>
 #include <KIO/UntrustedProgramHandlerInterface>
@@ -69,7 +69,7 @@ void KServiceActionComponent::emitGlobalShortcutEvent(const GlobalShortcut &shor
             return action.name() == shortcut.uniqueName();
         });
         if (it == actions.cend()) {
-            qCCritical(KGLOBALACCELD, "failed to find an action matching the '%s' name", qPrintable(shortcut.uniqueName()));
+            sonicCritical().noquote() << QString::asprintf("failed to find an action matching the '%s' name", qPrintable(shortcut.uniqueName()));
             return;
         } else {
             job = new KIO::ApplicationLauncherJob(*it);
@@ -93,7 +93,7 @@ void KServiceActionComponent::emitGlobalShortcutEvent(const GlobalShortcut &shor
 
 bool KServiceActionComponent::cleanUp()
 {
-    qCDebug(KGLOBALACCELD) << "Disabling desktop file";
+    sonicDebug() << "Disabling desktop file";
 
     const auto shortcuts = allShortcuts();
     for (GlobalShortcut *shortcut : shortcuts) {
