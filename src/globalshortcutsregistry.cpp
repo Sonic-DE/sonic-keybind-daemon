@@ -731,7 +731,12 @@ Component *GlobalShortcutsRegistry::createComponent(const QString &uniqueName, c
 
 void GlobalShortcutsRegistry::unregisterComponent(Component *component)
 {
-    QDBusConnection::sessionBus().unregisterObject(component->dbusPath().path());
+    // Another registry can have a component with the same path; leave that one registered.
+    QDBusConnection connection = QDBusConnection::sessionBus();
+    const QString path = component->dbusPath().path();
+    if (connection.objectRegisteredAt(path) == component) {
+        connection.unregisterObject(path);
+    }
     delete component;
 }
 
